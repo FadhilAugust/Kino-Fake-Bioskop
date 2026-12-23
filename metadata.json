@@ -1,0 +1,6 @@
+{
+  "name": "KINO",
+  "description": "A refined cinema ticket booking web application for Yogyakarta theaters featuring live TMDB listings, interactive seat selection, and perforated digital ticket passes.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
