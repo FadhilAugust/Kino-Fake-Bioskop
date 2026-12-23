@@ -28,6 +28,17 @@ export default defineConfig(() => {
         },
       },
     ],
+    export default defineConfig(() => {
+      return {
+        base: '/Kino-Fake-Bioskop/',
+        plugins: [
+          react(),
+          tailwindcss(),
+          // ...
+        ],
+        // ...
+      };
+    });
     // Pre-bundle pre-installed React hook libraries at boot so lazy discovery
     // with HMR disabled cannot split React across mismatched .vite/deps hashes.
     optimizeDeps: {
