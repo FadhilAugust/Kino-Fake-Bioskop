@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ArrowRight, CalendarClock, Popcorn, QrCode, Ticket } from 'lucide-react';
+import { ArrowRight, CalendarClock, Popcorn, QrCode, Tag, Ticket } from 'lucide-react';
 import { BookedTicket, Movie, OperationsState } from '../../types';
 import {
   getEffectiveShowtimesForTheater,
@@ -14,6 +14,7 @@ export type AdminTabId =
   | 'showtimes'
   | 'seats'
   | 'concessions'
+  | 'promos'
   | 'bookings'
   | 'hero';
 
@@ -263,6 +264,18 @@ export function OverviewTab({
             <span className="inline-flex items-center gap-2.5 text-sm text-[#F5F5F7]">
               <Popcorn className="w-4 h-4 text-[#D1D5DB]" />
               Update F&amp;B Stock
+            </span>
+            <ArrowRight className="w-4 h-4 text-[#9CA3AF]" />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => onNavigateTab('promos')}
+            className="w-full flex items-center justify-between gap-3 px-4 py-3 rounded-xl bg-white/[0.04] border border-white/10 hover:bg-white/[0.08] text-left transition-colors cursor-pointer"
+          >
+            <span className="inline-flex items-center gap-2.5 text-sm text-[#F5F5F7]">
+              <Tag className="w-4 h-4 text-[#D1D5DB]" />
+              Manage Partner Promos
             </span>
             <ArrowRight className="w-4 h-4 text-[#9CA3AF]" />
           </button>

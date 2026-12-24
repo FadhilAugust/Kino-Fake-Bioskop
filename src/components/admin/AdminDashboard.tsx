@@ -10,6 +10,7 @@ import {
   QrCode,
   RefreshCw,
   Sparkles,
+  Tag,
 } from 'lucide-react';
 import {
   AuthUser,
@@ -18,11 +19,13 @@ import {
   ManagedShowtime,
   Movie,
   OperationsState,
+  PromoDeal,
 } from '../../types';
 import { AdminTabId, OverviewTab } from './OverviewTab';
 import { ShowtimesTab } from './ShowtimesTab';
 import { SeatMaintenanceTab } from './SeatMaintenanceTab';
 import { ConcessionsTab } from './ConcessionsTab';
+import { PromosTab } from './PromosTab';
 import { BookingsTab } from './BookingsTab';
 import { HeroVisibilityTab } from './HeroVisibilityTab';
 
@@ -45,6 +48,9 @@ interface AdminDashboardProps {
   onDeleteConcession: (itemId: string) => void;
   onToggleConcessionStock: (itemId: string) => void;
   onAdjustConcessionStock: (itemId: string, delta: number) => void;
+  onSavePromo: (promo: PromoDeal) => void;
+  onTogglePromoActive: (promoId: string) => void;
+  onDeletePromo: (promoId: string) => void;
   onCheckInTicket: (bookingCode: string) => { ok: boolean; message: string };
   onRefundTicket: (ticketId: string) => void;
   onTogglePinHero: (movieId: number) => void;
@@ -60,6 +66,7 @@ const NAV_ITEMS: Array<{
   { id: 'showtimes', label: 'Showtimes', icon: CalendarClock },
   { id: 'seats', label: 'Seat Locks', icon: Lock },
   { id: 'concessions', label: 'F&B Menu', icon: Popcorn },
+  { id: 'promos', label: 'Promos', icon: Tag },
   { id: 'bookings', label: 'Check-In', icon: QrCode },
   { id: 'hero', label: 'Hero & Catalog', icon: Sparkles },
 ];
@@ -83,6 +90,9 @@ export function AdminDashboard({
   onDeleteConcession,
   onToggleConcessionStock,
   onAdjustConcessionStock,
+  onSavePromo,
+  onTogglePromoActive,
+  onDeletePromo,
   onCheckInTicket,
   onRefundTicket,
   onTogglePinHero,
@@ -304,6 +314,15 @@ export function AdminDashboard({
               onDeleteItem={onDeleteConcession}
               onToggleInStock={onToggleConcessionStock}
               onAdjustStock={onAdjustConcessionStock}
+            />
+          )}
+
+          {activeTab === 'promos' && (
+            <PromosTab
+              promos={operations.promos}
+              onSavePromo={onSavePromo}
+              onTogglePromoActive={onTogglePromoActive}
+              onDeletePromo={onDeletePromo}
             />
           )}
 

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
@@ -7,6 +7,7 @@ import {
   Loader2,
   QrCode,
   Smartphone,
+  Tag,
   X,
 } from 'lucide-react';
 import {
@@ -15,11 +16,18 @@ import {
   DateOption,
   Movie,
   PaymentMethod,
+  PromoDeal,
   Seat,
   Showtime,
   Theater,
 } from '../types';
 import { formatIdr, formatRuntime, generateBookingCode } from '../utils/format';
+import {
+  calculateCheckoutPricing,
+  findPromoByCode,
+  isPromoExpired,
+  normalizePromoCode,
+} from '../utils/promos';
 import { PosterImage } from './PosterImage';
 
 interface CheckoutModalProps {
@@ -29,6 +37,9 @@ interface CheckoutModalProps {
   showtime: Showtime;
   seats: Seat[];
   concessions?: ConcessionOrderItem[];
+  promos?: PromoDeal[];
+  initialPromoCode?: string | null;
+  onPromoCodeChange?: (code: string | null) => void;
   onBack: () => void;
   onClose: () => void;
   onConfirm: (ticket: BookedTicket) => Promise<void> | void;
@@ -54,11 +65,31 @@ export function CheckoutModal({
   showtime,
   seats,
   concessions = [],
+  promos = [],
+  initialPromoCode = null,
+  onPromoCodeChange,
   onBack,
   onClose,
   onConfirm,
 }: CheckoutModalProps) {
-  const [method, setMethod] = useState<PaymentMethod>('QRIS');
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(
+    () => (initialPromoCode ? normalizePromoCode(initialPromoCode) : null)
+  );
+  const [promoInput, setPromoInput] = useState<string>(
+    () => (initialPromoCode ? normalizePromoCode(initialPromoCode) : '')
+  );
+
+  // Default payment method to match auto-applied promo if it requires a specific method
+  const [method, setMethod] = useState<PaymentMethod>(() => {
+    if (initialPromoCode) {
+      const matched = findPromoByCode(promos, initialPromoCode);
+      if (matched && matched.requiredPaymentMethod !== 'Any') {
+        return matched.requiredPaymentMethod;
+      }
+    }
+    return 'QRIS';
+  });
+
   const [isProcessing, setIsProcessing] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -79,8 +110,55 @@ export function CheckoutModal({
     0
   );
   const serviceFeeIdr = seats.length * SERVICE_FEE_PER_SEAT;
-  const totalIdr = subtotalIdr + concessionsSubtotalIdr + serviceFeeIdr;
+
+  const pricing = useMemo(
+    () =>
+      calculateCheckoutPricing({
+        ticketsSubtotalIdr: subtotalIdr,
+        concessionsSubtotalIdr,
+        serviceFeeIdr,
+        paymentMethod: method,
+        promos,
+        promoCode: appliedPromoCode,
+      }),
+    [
+      subtotalIdr,
+      concessionsSubtotalIdr,
+      serviceFeeIdr,
+      method,
+      promos,
+      appliedPromoCode,
+    ]
+  );
+
+  const activePromos = useMemo(
+    () => promos.filter((p) => p.isActive && !isPromoExpired(p.validUntil)),
+    [promos]
+  );
+
   const hasVip = seats.some((s) => s.isVip);
+
+  const handleApplyPromoCode = (raw: string) => {
+    const normalized = normalizePromoCode(raw);
+    if (!normalized) {
+      setAppliedPromoCode(null);
+      onPromoCodeChange?.(null);
+      return;
+    }
+    const matched = findPromoByCode(promos, normalized);
+    if (matched && matched.requiredPaymentMethod !== 'Any') {
+      setMethod(matched.requiredPaymentMethod);
+    }
+    setPromoInput(normalized);
+    setAppliedPromoCode(normalized);
+    onPromoCodeChange?.(normalized);
+  };
+
+  const handleClearPromo = () => {
+    setPromoInput('');
+    setAppliedPromoCode(null);
+    onPromoCodeChange?.(null);
+  };
 
   const handlePay = async () => {
     if (isProcessing) return;
@@ -114,7 +192,9 @@ export function CheckoutModal({
         subtotalIdr,
         concessionsSubtotalIdr,
         serviceFeeIdr,
-        totalIdr,
+        promoCode: pricing.appliedPromo?.code,
+        discountIdr: pricing.discountIdr > 0 ? pricing.discountIdr : undefined,
+        totalIdr: pricing.totalIdr,
         status: 'Paid',
       };
       await onConfirm(ticket);
@@ -206,6 +286,94 @@ export function CheckoutModal({
 
           <div className="h-px bg-white/10" />
 
+          {/* Promo Code Section */}
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <label
+                htmlFor="checkout-promo-input"
+                className="text-xs font-medium text-[#9CA3AF]"
+              >
+                Partner Promo Code
+              </label>
+              {pricing.appliedPromo && (
+                <button
+                  type="button"
+                  onClick={handleClearPromo}
+                  className="text-[11px] text-[#9CA3AF] hover:text-white transition-colors cursor-pointer"
+                >
+                  Remove
+                </button>
+              )}
+            </div>
+
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Tag
+                  className="w-3.5 h-3.5 text-[#9CA3AF] absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
+                  strokeWidth={1.8}
+                />
+                <input
+                  id="checkout-promo-input"
+                  type="text"
+                  value={promoInput}
+                  onChange={(e) => setPromoInput(e.target.value.toUpperCase())}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleApplyPromoCode(promoInput);
+                    }
+                  }}
+                  placeholder="Enter promo code (e.g. KINOQRIS12)"
+                  className="w-full h-10 pl-9 pr-3 rounded-xl bg-white/[0.04] border border-white/10 text-xs sm:text-sm font-mono uppercase text-[#F5F5F7] placeholder:font-sans placeholder:normal-case placeholder:text-[#9CA3AF]/60 focus:border-white/25 focus:outline-none"
+                />
+              </div>
+              <button
+                type="button"
+                onClick={() => handleApplyPromoCode(promoInput)}
+                className="h-10 px-4 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-semibold text-[#F5F5F7] hover:bg-white/[0.15] transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+              >
+                Apply
+              </button>
+            </div>
+
+            {pricing.appliedPromo && (
+              <div className="rounded-xl bg-emerald-500/10 border border-emerald-500/25 px-3 py-2 flex items-center justify-between gap-2 text-xs">
+                <span className="inline-flex items-center gap-1.5 text-emerald-300 font-medium">
+                  <Check className="w-3.5 h-3.5 shrink-0" strokeWidth={2.4} />
+                  <span>
+                    {pricing.appliedPromo.code} applied · {pricing.appliedPromo.title}
+                  </span>
+                </span>
+                <span className="font-semibold text-emerald-200 tabular-nums shrink-0">
+                  -{formatIdr(pricing.discountIdr)}
+                </span>
+              </div>
+            )}
+
+            {pricing.promoError && appliedPromoCode && (
+              <p className="text-xs text-[#E5A93C] leading-relaxed">
+                {pricing.promoError}
+              </p>
+            )}
+
+            {!pricing.appliedPromo && activePromos.length > 0 && (
+              <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar pt-0.5">
+                {activePromos.slice(0, 3).map((deal) => (
+                  <button
+                    key={deal.id}
+                    type="button"
+                    onClick={() => handleApplyPromoCode(deal.code)}
+                    className="inline-flex items-center gap-1.5 h-7 px-2.5 rounded-lg bg-white/[0.04] border border-white/10 hover:bg-white/[0.09] hover:border-white/20 text-[11px] font-mono text-[#D1D5DB] hover:text-white transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <span>{deal.code}</span>
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+
+          <div className="h-px bg-white/10" />
+
           {/* Price Breakdown */}
           <div className="space-y-2.5 text-sm">
             <div className="flex items-center justify-between text-[#D1D5DB]">
@@ -235,10 +403,20 @@ export function CheckoutModal({
               <span>Booking fee</span>
               <span className="tabular-nums">{formatIdr(serviceFeeIdr)}</span>
             </div>
+            {pricing.discountIdr > 0 && pricing.appliedPromo && (
+              <div className="flex items-center justify-between text-[#E5A93C]">
+                <span className="truncate pr-3">
+                  Promo ({pricing.appliedPromo.code})
+                </span>
+                <span className="tabular-nums font-medium shrink-0">
+                  -{formatIdr(pricing.discountIdr)}
+                </span>
+              </div>
+            )}
             <div className="h-px bg-white/10 my-1" />
             <div className="flex items-center justify-between text-[#F5F5F7] font-display font-semibold text-base">
               <span>Total</span>
-              <span className="tabular-nums">{formatIdr(totalIdr)}</span>
+              <span className="tabular-nums">{formatIdr(pricing.totalIdr)}</span>
             </div>
           </div>
 
@@ -310,7 +488,7 @@ export function CheckoutModal({
                 <span>Issuing ticket...</span>
               </>
             ) : (
-              <span>Confirm Payment · {formatIdr(totalIdr)}</span>
+              <span>Confirm Payment · {formatIdr(pricing.totalIdr)}</span>
             )}
           </button>
         </div>

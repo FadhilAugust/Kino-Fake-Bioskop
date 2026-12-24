@@ -1,14 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { MapPin, RefreshCw, Search, Ticket } from 'lucide-react';
+import { Calendar, MapPin, RefreshCw, Search, Tag, Ticket, X } from 'lucide-react';
 import {
   ActiveFlow,
   AuthUser,
   BookedTicket,
-  CatalogTab,
   ConcessionItem,
+  ConcessionOrderItem,
   ManagedShowtime,
   Movie,
   OperationsState,
+  PromoDeal,
 } from './types';
 import { INDONESIA_CITIES, PRELOADED_MOVIES } from './data/movies';
 import {
@@ -54,6 +55,10 @@ import { AdminAccessDenied } from './components/admin/AdminAccessDenied';
 import { AuthModal, AuthModalMode } from './components/AuthModal';
 import { LogoutConfirmModal } from './components/LogoutConfirmModal';
 import { PosterImage } from './components/PosterImage';
+import { PartnerDealsSection } from './components/PartnerDealsSection';
+import { PromoDetailModal } from './components/PromoDetailModal';
+import { FoodDrinksSpotlight } from './components/FoodDrinksSpotlight';
+import { FoodMenuExplorerModal } from './components/FoodMenuExplorerModal';
 
 const AdminDashboard = lazy(() =>
   import('./components/admin/AdminDashboard').then((m) => ({
@@ -122,7 +127,6 @@ function loadStoredTickets(): BookedTicket[] {
 
 export default function App() {
   const [movies, setMovies] = useState<Movie[]>(PRELOADED_MOVIES);
-  const [activeTab, setActiveTab] = useState<CatalogTab>('now_showing');
   const [searchQuery, setSearchQuery] = useState('');
   const [selectedCity, setSelectedCity] = useState<string>(() => loadStoredCity());
   const [isMapOpen, setIsMapOpen] = useState(false);
@@ -161,6 +165,26 @@ export default function App() {
   const [isNewTicket, setIsNewTicket] = useState(false);
   const [loadingMovieDetailId, setLoadingMovieDetailId] = useState<number | null>(null);
   const [trailerMovie, setTrailerMovie] = useState<Movie | null>(null);
+
+  // Mid-page Partner Deals & Food & Drinks explorer state
+  const [appliedPromoCode, setAppliedPromoCode] = useState<string | null>(() => {
+    try {
+      return window.sessionStorage.getItem('kino_applied_promo') || null;
+    } catch {
+      return null;
+    }
+  });
+  const [promoModalState, setPromoModalState] = useState<{
+    isOpen: boolean;
+    mode: 'detail' | 'all';
+    promo: PromoDeal | null;
+  }>({
+    isOpen: false,
+    mode: 'detail',
+    promo: null,
+  });
+  const [isFoodMenuModalOpen, setIsFoodMenuModalOpen] = useState(false);
+  const [preselectedConcessions, setPreselectedConcessions] = useState<ConcessionOrderItem[]>([]);
 
   // Supabase cloud persistence & anti double-booking state (falls back seamlessly to localStorage)
   const [dataMode, setDataMode] = useState<'supabase' | 'local'>('local');
@@ -375,6 +399,19 @@ export default function App() {
     };
   }, [refreshFromSupabase]);
 
+  // Persist selected promo code across session refreshes
+  useEffect(() => {
+    try {
+      if (appliedPromoCode) {
+        window.sessionStorage.setItem('kino_applied_promo', appliedPromoCode);
+      } else {
+        window.sessionStorage.removeItem('kino_applied_promo');
+      }
+    } catch {
+      // Ignore storage errors
+    }
+  }, [appliedPromoCode]);
+
   // Lock body scroll whenever a fullscreen customer modal or drawer is open
   useEffect(() => {
     const hasOverlay =
@@ -383,7 +420,9 @@ export default function App() {
         isTicketsDrawerOpen ||
         trailerMovie !== null ||
         authModalState.isOpen ||
-        isLogoutConfirmOpen);
+        isLogoutConfirmOpen ||
+        promoModalState.isOpen ||
+        isFoodMenuModalOpen);
     document.body.style.overflow = hasOverlay ? 'hidden' : '';
     return () => {
       document.body.style.overflow = '';
@@ -395,6 +434,8 @@ export default function App() {
     trailerMovie,
     authModalState.isOpen,
     isLogoutConfirmOpen,
+    promoModalState.isOpen,
+    isFoodMenuModalOpen,
   ]);
 
   const hiddenMovieSet = useMemo(
@@ -460,27 +501,27 @@ export default function App() {
     isTicketsDrawerOpen,
   ]);
 
-  const catalogCounts = useMemo(
-    () => ({
-      now_showing: visibleCatalogMovies.filter((m) => m.status === 'now_showing').length,
-      coming_soon: visibleCatalogMovies.filter((m) => m.status === 'coming_soon').length,
-    }),
+  const nowShowingMovies = useMemo(
+    () => visibleCatalogMovies.filter((m) => m.status === 'now_showing'),
     [visibleCatalogMovies]
   );
 
-  const visibleMovies = useMemo(() => {
+  const comingSoonMovies = useMemo(
+    () => visibleCatalogMovies.filter((m) => m.status === 'coming_soon'),
+    [visibleCatalogMovies]
+  );
+
+  const searchMatchedMovies = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    if (q) {
-      return visibleCatalogMovies.filter(
-        (m) =>
-          m.title.toLowerCase().includes(q) ||
-          m.genres.some((g) => g.toLowerCase().includes(q)) ||
-          (m.director && m.director.toLowerCase().includes(q)) ||
-          m.format.toLowerCase().includes(q)
-      );
-    }
-    return visibleCatalogMovies.filter((m) => m.status === activeTab);
-  }, [visibleCatalogMovies, searchQuery, activeTab]);
+    if (!q) return [];
+    return visibleCatalogMovies.filter(
+      (m) =>
+        m.title.toLowerCase().includes(q) ||
+        m.genres.some((g) => g.toLowerCase().includes(q)) ||
+        (m.director && m.director.toLowerCase().includes(q)) ||
+        m.format.toLowerCase().includes(q)
+    );
+  }, [visibleCatalogMovies, searchQuery]);
 
   // Enrich movie details (runtime, trailerKey, cast) via server proxy
   const hydrateMovieDetails = useCallback(
@@ -606,6 +647,7 @@ export default function App() {
       }));
     }
 
+    setPreselectedConcessions([]);
     setIsNewTicket(true);
     setActiveFlow({ type: 'ticket', ticket: savedTicket });
   };
@@ -632,7 +674,6 @@ export default function App() {
   const handleBrandClick = () => {
     setSearchQuery('');
     setIsMapOpen(false);
-    setActiveTab('now_showing');
     setActiveFlow({ type: 'none' });
     navigateToStore();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -959,6 +1000,44 @@ export default function App() {
     }
   };
 
+  // Backoffice Promos CRUD handlers (synced live with Discovery Home & Checkout)
+  const handleSavePromo = (promo: PromoDeal) => {
+    setOperations((prev) => {
+      const exists = prev.promos.some((p) => p.id === promo.id);
+      return {
+        ...prev,
+        promos: exists
+          ? prev.promos.map((p) => (p.id === promo.id ? promo : p))
+          : [promo, ...prev.promos],
+      };
+    });
+  };
+
+  const handleTogglePromoActive = (promoId: string) => {
+    setOperations((prev) => ({
+      ...prev,
+      promos: prev.promos.map((p) =>
+        p.id === promoId ? { ...p, isActive: !p.isActive } : p
+      ),
+    }));
+  };
+
+  const handleDeletePromo = (promoId: string) => {
+    setOperations((prev) => ({
+      ...prev,
+      promos: prev.promos.filter((p) => p.id !== promoId),
+    }));
+  };
+
+  const handleUsePromoFromModal = (promo: PromoDeal) => {
+    setAppliedPromoCode(promo.code);
+    setPromoModalState({ isOpen: false, mode: 'detail', promo: null });
+    const nowShowingEl = document.getElementById('now-showing');
+    if (nowShowingEl) {
+      nowShowingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }
+  };
+
   // Compute live blocked and customer-booked seats for active SeatSelector
   const activeBlockedSeatIds = useMemo(() => {
     if (activeFlow.type !== 'seats') return [];
@@ -1130,6 +1209,9 @@ export default function App() {
             onDeleteConcession={handleDeleteConcession}
             onToggleConcessionStock={handleToggleConcessionStock}
             onAdjustConcessionStock={handleAdjustConcessionStock}
+            onSavePromo={handleSavePromo}
+            onTogglePromoActive={handleTogglePromoActive}
+            onDeletePromo={handleDeletePromo}
             onCheckInTicket={handleCheckInTicket}
             onRefundTicket={handleRefundTicket}
             onTogglePinHero={handleTogglePinHero}
@@ -1227,135 +1309,236 @@ export default function App() {
         </Suspense>
       ) : (
         <main className="relative z-10">
-          {/* Editorial Hero Banner */}
-          {!isSearching && activeFeaturedMovie && (
-            <HeroBanner
-              movie={activeFeaturedMovie}
-              featuredMovies={featuredMovies}
-              activeIndex={featuredIndex % Math.max(1, featuredMovies.length)}
-              onSelectFeatured={setFeaturedIndex}
-              onBookTickets={handleOpenMovie}
-              onWatchTrailer={handleWatchTrailer}
-            />
-          )}
+          {isSearching ? (
+            <section
+              aria-label="Search results"
+              className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-28 sm:pt-32 pb-20 sm:pb-24"
+            >
+              <div className="mb-8">
+                <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F5F7]">
+                  Search results
+                </h2>
+                <p className="mt-1.5 text-sm text-[#9CA3AF] tabular-nums">
+                  {searchMatchedMovies.length} film
+                  {searchMatchedMovies.length === 1 ? '' : 's'} matching “{searchQuery.trim()}”
+                </p>
+              </div>
 
-          {/* Catalog Grid Section */}
-          <section
-            aria-label="Film catalog"
-            className={`mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 ${
-              isSearching ? 'pt-28 sm:pt-32' : 'pt-8 sm:pt-12'
-            } pb-20 sm:pb-24`}
-          >
-            {/* Section Toolbar */}
-            <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-5 mb-8">
-              <div>
-                {isSearching ? (
-                  <>
+              {searchMatchedMovies.length === 0 ? (
+                <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-6 py-16 text-center">
+                  <Search className="w-8 h-8 text-white/25 mx-auto mb-3" strokeWidth={1.5} />
+                  <p className="font-display text-base font-medium text-[#F5F5F7]">
+                    No films matched your search
+                  </p>
+                  <p className="mt-1.5 text-sm text-[#9CA3AF]">
+                    Try a different title, genre, or format like IMAX.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery('')}
+                    className="mt-5 h-10 px-5 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-medium text-[#F5F5F7] hover:bg-white/[0.14] transition-colors cursor-pointer"
+                  >
+                    Clear search
+                  </button>
+                </div>
+              ) : (
+                <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+                  {searchMatchedMovies.map((movie, index) => (
+                    <MovieCard
+                      key={movie.id}
+                      movie={movie}
+                      priority={index < 5}
+                      onSelect={handleOpenMovie}
+                    />
+                  ))}
+                </div>
+              )}
+            </section>
+          ) : (
+            <>
+              {/* Editorial Hero Banner */}
+              {activeFeaturedMovie && (
+                <HeroBanner
+                  movie={activeFeaturedMovie}
+                  featuredMovies={featuredMovies}
+                  activeIndex={featuredIndex % Math.max(1, featuredMovies.length)}
+                  onSelectFeatured={setFeaturedIndex}
+                  onBookTickets={handleOpenMovie}
+                  onWatchTrailer={handleWatchTrailer}
+                />
+              )}
+
+              {/* Applied Promo Active Indicator */}
+              {appliedPromoCode && (
+                <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-6">
+                  <div className="rounded-xl bg-white/[0.04] backdrop-blur-xl border border-white/10 px-4 py-2.5 flex items-center justify-between gap-3 text-xs">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <Tag className="w-3.5 h-3.5 text-[#E5A93C] shrink-0" />
+                      <span className="text-[#D1D5DB] truncate">
+                        Promo{' '}
+                        <span className="font-mono font-semibold text-[#F5F5F7]">
+                          {appliedPromoCode}
+                        </span>{' '}
+                        is ready — it will auto-apply at Checkout.
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setAppliedPromoCode(null)}
+                      aria-label="Clear applied promo"
+                      className="inline-flex items-center gap-1 text-[#9CA3AF] hover:text-white transition-colors shrink-0 cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span className="hidden sm:inline">Clear</span>
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* 1. Now Showing Grid */}
+              <section
+                id="now-showing"
+                aria-label="Now Showing"
+                className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-8 sm:pt-12 pb-8 sm:pb-12 scroll-mt-24"
+              >
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                  <div>
                     <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F5F7]">
-                      Search results
-                    </h2>
-                    <p className="mt-1.5 text-sm text-[#9CA3AF] tabular-nums">
-                      {visibleMovies.length} film{visibleMovies.length === 1 ? '' : 's'} matching
-                      “{searchQuery.trim()}”
-                    </p>
-                  </>
-                ) : (
-                  <>
-                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F5F7]">
-                      {activeTab === 'now_showing' ? 'Now Showing' : 'Coming Soon'}
+                      Now Showing
                     </h2>
                     <p className="mt-1.5 text-sm text-[#9CA3AF] flex items-center gap-2">
                       <MapPin className="w-3.5 h-3.5 text-[#E5A93C]" />
-                      <span>Playing across {selectedCity} cinemas</span>
+                      <span>
+                        Playing across {selectedCity} cinemas ·{' '}
+                        <span className="tabular-nums">{nowShowingMovies.length}</span> titles
+                      </span>
                       {isSyncing && (
                         <RefreshCw className="w-3.5 h-3.5 animate-spin text-[#9CA3AF] ml-1" />
                       )}
                     </p>
-                  </>
+                  </div>
+
+                  {/* Quick Section Jump Navigation */}
+                  <nav
+                    aria-label="Home sections"
+                    className="flex items-center gap-4 text-xs sm:text-sm text-[#9CA3AF] self-start sm:self-end"
+                  >
+                    <a
+                      href="#partner-deals"
+                      className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap"
+                    >
+                      Partner Deals
+                    </a>
+                    <span aria-hidden="true" className="text-white/20">
+                      ·
+                    </span>
+                    <a
+                      href="#food-drinks"
+                      className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap"
+                    >
+                      Food &amp; Drinks
+                    </a>
+                    <span aria-hidden="true" className="text-white/20">
+                      ·
+                    </span>
+                    <a
+                      href="#coming-soon"
+                      className="hover:text-[#F5F5F7] transition-colors whitespace-nowrap"
+                    >
+                      Coming Soon ({comingSoonMovies.length})
+                    </a>
+                  </nav>
+                </div>
+
+                {nowShowingMovies.length === 0 ? (
+                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-6 py-16 text-center">
+                    <Search className="w-8 h-8 text-white/25 mx-auto mb-3" strokeWidth={1.5} />
+                    <p className="font-display text-base font-medium text-[#F5F5F7]">
+                      No films visible in Now Showing
+                    </p>
+                    <p className="mt-1.5 text-sm text-[#9CA3AF]">
+                      Show titles from KINO Backoffice to display them here.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+                    {nowShowingMovies.map((movie, index) => (
+                      <MovieCard
+                        key={movie.id}
+                        movie={movie}
+                        priority={index < 5}
+                        onSelect={handleOpenMovie}
+                      />
+                    ))}
+                  </div>
                 )}
-              </div>
+              </section>
 
-            {/* Segmented Tab Filter */}
-            {!isSearching && (
-              <div
-                className="inline-flex items-center gap-1 p-1 rounded-xl bg-white/[0.04] backdrop-blur-xl border border-white/10 self-start sm:self-end"
-                role="tablist"
-                aria-label="Catalog filter"
+              {/* 2. Partner Deals Horizontal Banner Carousel */}
+              <PartnerDealsSection
+                promos={operations.promos}
+                appliedPromoCode={appliedPromoCode}
+                onSelectPromo={(promo) =>
+                  setPromoModalState({ isOpen: true, mode: 'detail', promo })
+                }
+                onViewAll={() =>
+                  setPromoModalState({ isOpen: true, mode: 'all', promo: null })
+                }
+              />
+
+              {/* 3. Food & Drinks Full-Width Spotlight Banner */}
+              <FoodDrinksSpotlight
+                concessions={operations.concessions}
+                preselectedConcessions={preselectedConcessions}
+                onOpenMenu={() => setIsFoodMenuModalOpen(true)}
+              />
+
+              {/* 4. Coming Soon Section */}
+              <section
+                id="coming-soon"
+                aria-label="Coming Soon"
+                className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8 pt-10 sm:pt-14 pb-20 sm:pb-24 scroll-mt-24"
               >
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'now_showing'}
-                  onClick={() => setActiveTab('now_showing')}
-                  className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
-                    activeTab === 'now_showing'
-                      ? 'bg-[#F5F5F7] text-[#0B0D12]'
-                      : 'text-[#9CA3AF] hover:text-[#F5F5F7]'
-                  }`}
-                >
-                  Now Showing
-                  <span className="ml-1.5 tabular-nums opacity-65">
-                    {catalogCounts.now_showing}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="tab"
-                  aria-selected={activeTab === 'coming_soon'}
-                  onClick={() => setActiveTab('coming_soon')}
-                  className={`px-4 py-2 rounded-lg text-xs sm:text-sm font-medium whitespace-nowrap shrink-0 transition-all duration-200 cursor-pointer ${
-                    activeTab === 'coming_soon'
-                      ? 'bg-[#F5F5F7] text-[#0B0D12]'
-                      : 'text-[#9CA3AF] hover:text-[#F5F5F7]'
-                  }`}
-                >
-                  Coming Soon
-                  <span className="ml-1.5 tabular-nums opacity-65">
-                    {catalogCounts.coming_soon}
-                  </span>
-                </button>
-              </div>
-            )}
-          </div>
+                <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
+                  <div>
+                    <h2 className="font-display text-2xl sm:text-3xl font-bold tracking-tight text-[#F5F5F7]">
+                      Coming Soon
+                    </h2>
+                    <p className="mt-1.5 text-sm text-[#9CA3AF] flex items-center gap-2">
+                      <Calendar className="w-3.5 h-3.5 text-[#E5A93C]" />
+                      <span>
+                        Upcoming theatrical releases arriving in {selectedCity} ·{' '}
+                        <span className="tabular-nums">{comingSoonMovies.length}</span> titles
+                      </span>
+                    </p>
+                  </div>
+                </div>
 
-          {/* Poster Grid */}
-          {visibleMovies.length === 0 ? (
-            <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-6 py-16 text-center">
-              <Search className="w-8 h-8 text-white/25 mx-auto mb-3" strokeWidth={1.5} />
-              <p className="font-display text-base font-medium text-[#F5F5F7]">
-                {isSearching
-                  ? 'No films matched your search'
-                  : 'No films visible in this section'}
-              </p>
-              <p className="mt-1.5 text-sm text-[#9CA3AF]">
-                {isSearching
-                  ? 'Try a different title, genre, or format like IMAX.'
-                  : 'Show titles from KINO Backoffice to display them here.'}
-              </p>
-              {isSearching && (
-                <button
-                  type="button"
-                  onClick={() => setSearchQuery('')}
-                  className="mt-5 h-10 px-5 rounded-xl bg-white/[0.08] border border-white/12 text-xs font-medium text-[#F5F5F7] hover:bg-white/[0.14] transition-colors cursor-pointer"
-                >
-                  Clear search
-                </button>
-              )}
-            </div>
-          ) : (
-            <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
-              {visibleMovies.map((movie, index) => (
-                <MovieCard
-                  key={movie.id}
-                  movie={movie}
-                  priority={index < 5}
-                  onSelect={handleOpenMovie}
-                />
-              ))}
-            </div>
+                {comingSoonMovies.length === 0 ? (
+                  <div className="rounded-2xl bg-white/[0.03] border border-white/10 px-6 py-14 text-center">
+                    <p className="font-display text-base font-medium text-[#F5F5F7]">
+                      No upcoming titles scheduled yet
+                    </p>
+                    <p className="mt-1.5 text-sm text-[#9CA3AF]">
+                      Check back soon for the next theatrical slate.
+                    </p>
+                  </div>
+                ) : (
+                  <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-5 gap-4 sm:gap-5">
+                    {comingSoonMovies.map((movie) => (
+                      <MovieCard
+                        key={movie.id}
+                        movie={movie}
+                        priority={false}
+                        onSelect={handleOpenMovie}
+                      />
+                    ))}
+                  </div>
+                )}
+              </section>
+            </>
           )}
-        </section>
-      </main>
+        </main>
       )}
 
       {/* Quiet Footer */}
@@ -1437,6 +1620,7 @@ export default function App() {
               theater: activeFlow.theater,
               showtime: activeFlow.showtime,
               seats,
+              initialConcessions: preselectedConcessions,
             });
           }}
         />
@@ -1496,6 +1680,9 @@ export default function App() {
           showtime={activeFlow.showtime}
           seats={activeFlow.seats}
           concessions={activeFlow.concessions}
+          promos={operations.promos}
+          initialPromoCode={appliedPromoCode}
+          onPromoCodeChange={setAppliedPromoCode}
           onBack={() =>
             setActiveFlow({
               type: 'concessions',
@@ -1563,6 +1750,42 @@ export default function App() {
         }
         onAuthenticated={handleAuthenticated}
       />
+
+      {/* Partner Deal Detail / All Deals Modal */}
+      {promoModalState.isOpen && (
+        <PromoDetailModal
+          mode={promoModalState.mode}
+          promo={promoModalState.promo}
+          promos={operations.promos}
+          appliedPromoCode={appliedPromoCode}
+          onSelectPromo={(promo) =>
+            setPromoModalState({ isOpen: true, mode: 'detail', promo })
+          }
+          onUsePromo={handleUsePromoFromModal}
+          onClose={() =>
+            setPromoModalState({ isOpen: false, mode: 'detail', promo: null })
+          }
+        />
+      )}
+
+      {/* Standalone Food & Drinks Menu Modal (synced with Supabase fnb_items / operations.concessions) */}
+      {isFoodMenuModalOpen && (
+        <FoodMenuExplorerModal
+          concessionItems={operations.concessions}
+          initialOrder={preselectedConcessions}
+          onSavePreorder={(items, scrollToMovies) => {
+            setPreselectedConcessions(items);
+            setIsFoodMenuModalOpen(false);
+            if (scrollToMovies) {
+              const nowShowingEl = document.getElementById('now-showing');
+              if (nowShowingEl) {
+                nowShowingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+              }
+            }
+          }}
+          onClose={() => setIsFoodMenuModalOpen(false)}
+        />
+      )}
 
       {/* Logout Confirmation Modal */}
       <LogoutConfirmModal

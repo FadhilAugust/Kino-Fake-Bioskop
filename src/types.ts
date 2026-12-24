@@ -100,6 +100,28 @@ export interface ConcessionOrderItem {
   unitPriceIdr: number;
 }
 
+export type PromoDiscountType = 'fixed' | 'percent';
+export type PromoImageKey = 'qris' | 'weekend' | 'student' | 'gopay';
+
+export interface PromoDeal {
+  id: string;
+  badge: string;
+  partner: string;
+  title: string;
+  subtitle: string;
+  code: string;
+  discountType: PromoDiscountType;
+  discountValue: number;
+  maxDiscountIdr?: number;
+  minSpendIdr: number;
+  requiredPaymentMethod: PaymentMethod | 'Any';
+  validUntil: string; // YYYY-MM-DD
+  terms: string[];
+  imageKey: PromoImageKey;
+  customImageUrl?: string;
+  isActive: boolean;
+}
+
 export interface BookedTicket {
   id: string;
   bookingCode: string;
@@ -125,6 +147,8 @@ export interface BookedTicket {
   subtotalIdr: number;
   concessionsSubtotalIdr?: number;
   serviceFeeIdr: number;
+  promoCode?: string;
+  discountIdr?: number;
   totalIdr: number;
   status?: TicketStatus;
   userId?: string;
@@ -144,6 +168,7 @@ export interface OperationsState {
   blockedSeatsByStudio: Record<string, string[]>;
   concessions: ConcessionItem[];
   visibility: VisibilityOverrides;
+  promos: PromoDeal[];
 }
 
 export type ActiveFlow =

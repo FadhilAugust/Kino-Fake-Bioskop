@@ -268,6 +268,11 @@ export function TicketPass({
                   </span>
                 </p>
                 <p>Paid via {ticket.paymentMethod}</p>
+                {ticket.promoCode && ticket.discountIdr ? (
+                  <p className="text-[#E5A93C] tabular-nums">
+                    Promo {ticket.promoCode} (-{formatIdr(ticket.discountIdr)})
+                  </p>
+                ) : null}
                 <p className="text-[#D1D5DB]">Scan at studio entrance</p>
               </div>
             </div>

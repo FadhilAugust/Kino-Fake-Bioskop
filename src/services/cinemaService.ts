@@ -349,6 +349,7 @@ export async function loadSupabaseSnapshot(
         pinnedHeroMovieId,
         hiddenMovieIds,
       },
+      promos: fallbackOperations.promos,
     },
     tickets,
   };
